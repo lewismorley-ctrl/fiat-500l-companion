@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#0D0E12</color>
+    <color name="glass_card">#171920</color>
+    <color name="glass_card_elevated">#1E212B</color>
+    <color name="rosso_crimson">#D91E2A</color>
+    <color name="rosso_crimson_glow">#66D91E2A</color>
+    <color name="border_subtle">#2A2E3B</color>
+    <color name="text_primary">#F5F7FA</color>
+    <color name="text_secondary">#8E95A5</color>
+    <color name="status_green">#2ECC71</color>
+    <color name="status_amber">#F39C12</color>
+</resources>
