@@ -20,11 +20,17 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.drawable.BitmapDrawable
 import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory
 import org.osmdroid.util.GeoPoint
 import org.osmdroid.views.MapView
 import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.TilesOverlay
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -56,17 +62,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun createNavArrowDrawable(): BitmapDrawable {
+        val size = 72
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = Color.parseColor("#332E8BFF")
+        c.drawCircle(size / 2f, size / 2f, 32f, p)
+        p.color = Color.parseColor("#2E8BFF")
+        val path = Path().apply {
+            moveTo(size / 2f, 12f)
+            lineTo(size - 16f, size - 16f)
+            lineTo(size / 2f, size - 26f)
+            lineTo(16f, size - 16f)
+            close()
+        }
+        c.drawPath(path, p)
+        return BitmapDrawable(resources, bmp)
+    }
+
     private fun setupDarkMap() {
         mapView = findViewById(R.id.mapView)
-        val cartoDark = XYTileSource(
-            "CartoDarkMatter", 1, 19, 256, ".png",
-            arrayOf(
-                "https://a.basemaps.cartocdn.com/dark_all/",
-                "https://b.basemaps.cartocdn.com/dark_all/",
-                "https://c.basemaps.cartocdn.com/dark_all/"
-            )
-        )
-        mapView.setTileSource(cartoDark)
+        mapView.setTileSource(TileSourceFactory.MAPNIK)
+        mapView.overlayManager.tilesOverlay.setColorFilter(TilesOverlay.INVERT_COLORS)
         mapView.setMultiTouchControls(true)
         mapView.controller.setZoom(15.5)
 
@@ -75,6 +93,7 @@ class MainActivity : AppCompatActivity() {
 
         carMarker = Marker(mapView).apply {
             position = defaultPoint
+            icon = createNavArrowDrawable()
             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
             title = "Fiat 500L"
         }
