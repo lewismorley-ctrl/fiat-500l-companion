@@ -24,6 +24,8 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
 
     private var job: Job? = null
     private val sppUuid: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    private var activeInput: InputStream? = null
+    private var activeOutput: OutputStream? = null
 
     fun startDemoMode(scope: CoroutineScope) {
         stop()
@@ -31,7 +33,7 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
             var tick = 0.0
             while (isActive) {
                 tick += 0.15
-                val speed = (32 + sin(tick) * 14).toInt().coerceAtLeast(0)
+                val speed = (30 + sin(tick) * 12).toInt().coerceAtLeast(0)
                 val coolant = (86 + sin(tick * 0.2) * 3).toInt()
                 val volts = 14.1f + (sin(tick * 0.5) * 0.1f).toFloat()
                 withContext(Dispatchers.Main) {
@@ -42,7 +44,7 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
                             batteryVolts = volts,
                             dpfSootPercent = 42,
                             dpfRegenActive = false,
-                            connectionLabel = "OBD: DEMO MODE (TAP TO CONNECT)"
+                            connectionLabel = "OBD: DEMO (TAP TO CONNECT)"
                         )
                     )
                 }
@@ -58,9 +60,9 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
                 updateStatus("OBD: CONNECTING WIFI...")
                 val socket = Socket()
                 socket.connect(InetSocketAddress(host, port), 3000)
-                pollElmStream(socket.inputStream, socket.outputStream, "OBD: WIFI CONNECTED")
-            } catch (e: Exception) {
-                updateStatus("OBD: WIFI FAILED (TAP TO RETRY)")
+                pollElmStream(socket.inputStream, socket.outputStream, "OBD: WIFI LIVE")
+            } catch (_: Exception) {
+                updateStatus("OBD: WIFI FAILED (TAP)")
             }
         }
     }
@@ -83,8 +85,8 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
                 adapter.cancelDiscovery()
                 socket.connect()
                 pollElmStream(socket.inputStream, socket.outputStream, "OBD: ${device.name.uppercase()}")
-            } catch (e: Exception) {
-                updateStatus("OBD: BT NOT PAIRED (TAP TO SETUP)")
+            } catch (_: Exception) {
+                updateStatus("OBD: BT NOT PAIRED (TAP)")
             }
         }
     }
@@ -94,6 +96,8 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
         output: OutputStream,
         label: String
     ) {
+        activeInput = input
+        activeOutput = output
         sendCommand(input, output, "ATZ")
         sendCommand(input, output, "ATE0")
         sendCommand(input, output, "ATSP0")
@@ -103,7 +107,6 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
             val speedMph = (speedKmh * 0.621371).toInt()
             val coolant = (parseHexByte(sendCommand(input, output, "0105")) ?: 128) - 40
             val voltsRaw = sendCommand(input, output, "ATRV").replace("V", "").trim().toFloatOrNull() ?: 14.0f
-
             val dpfSoot = parseHexByte(sendCommand(input, output, "2218E4"))?.coerceIn(0, 100) ?: 42
             val regenFlag = (parseHexByte(sendCommand(input, output, "2218E6")) ?: 0) > 0
 
@@ -123,6 +126,43 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
         }
     }
 
+    suspend fun readStoredDtcs(): List<String> = withContext(Dispatchers.IO) {
+        val inp = activeInput ?: return@withContext listOf("Demo Mode: No active faults (P0000)")
+        val out = activeOutput ?: return@withContext emptyList()
+        val raw = sendCommand(inp, out, "03").replace(" ", "")
+        if (!raw.contains("43") || raw.length < 6) {
+            return@withContext listOf("No stored ECU fault codes found")
+        }
+        val payload = raw.substringAfter("43")
+        val codes = mutableListOf<String>()
+        var i = 0
+        while (i + 3 < payload.length) {
+            val hex = payload.substring(i, i + 4)
+            if (hex != "0000") codes.add(decodeDtcHex(hex))
+            i += 4
+        }
+        if (codes.isEmpty()) listOf("No stored ECU fault codes found") else codes
+    }
+
+    suspend fun clearStoredDtcs(): Boolean = withContext(Dispatchers.IO) {
+        val inp = activeInput ?: return@withContext false
+        val out = activeOutput ?: return@withContext false
+        val resp = sendCommand(inp, out, "04")
+        resp.contains("44")
+    }
+
+    private fun decodeDtcHex(hex: String): String {
+        val firstDigit = hex[0].digitToInt(16)
+        val prefix = when (firstDigit shr 2) {
+            0 -> "P"
+            1 -> "C"
+            2 -> "B"
+            else -> "U"
+        }
+        val second = (firstDigit and 0x03).toString()
+        return "$prefix$second${hex.substring(1)}"
+    }
+
     private fun sendCommand(input: InputStream, output: OutputStream, cmd: String): String {
         output.write("$cmd\r".toByteArray())
         output.flush()
@@ -140,9 +180,7 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
 
     private fun parseHexByte(response: String): Int? {
         val clean = response.replace(" ", "")
-        return if (clean.length >= 6) {
-            clean.takeLast(2).toIntOrNull(16)
-        } else null
+        return if (clean.length >= 6) clean.takeLast(2).toIntOrNull(16) else null
     }
 
     private suspend fun updateStatus(msg: String) {
@@ -154,5 +192,7 @@ class ObdManager(private val onUpdate: (TelemetryData) -> Unit) {
     fun stop() {
         job?.cancel()
         job = null
+        activeInput = null
+        activeOutput = null
     }
 }
